@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
+<script src="https://widget.cloudpayments.ru/bundles/cloudpayments.js"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Кто кому должен — тест для пар</title>
@@ -481,146 +482,105 @@
 </footer>
 
 <script>
-(function () {
-  var API_BASE = 'https://gaiduk-test-bot-production.up.railway.app';
-  var ACCENT = '#F2542D';
+  // ⚠️ ЗАМЕНИ publicTerminalId на свой реальный Public ID из личного кабинета
+  // CloudPayments (merchant.cloudpayments.ru) после регистрации. Сейчас стоит
+  // тестовый ID — оплата не будет проходить по-настоящему, пока не заменишь.
+  var payButton = document.getElementById('payButton');
 
-  var overlay = document.getElementById('post-payment-overlay');
-  var card = document.getElementById('pp-waiting');
+  function launchWidget() {
+    if (typeof cp === 'undefined') {
+      alert('Не удалось загрузить форму оплаты. Попробуйте отключить блокировщик рекламы или обновить страницу.');
+      console.error('CloudPayments script (cp) is not loaded. Проверь: 1) страница открыта по https, а не как локальный файл; 2) нет блокировщика рекламы/скриптов; 3) скрипт https://widget.cloudpayments.ru/bundles/cloudpayments.js действительно загрузился (см. вкладку Network).');
+      return;
+    }
 
-  function esc(s) {
-    return String(s).replace(/[&<>"']/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    var widget = new cp.CloudPayments();
+    var intentParams = {
+      publicTerminalId: 'pk_a54a1fec9a08fdfa6d526b71f58aa', // ← сюда свой Public ID
+      description: 'Тест «Кто кому должен» + бонусы',
+      paymentSchema: 'Single',
+      currency: 'RUB',
+      culture: 'ru-RU',
+      amount: 990,
+      skin: 'classic',
+      autoClose: 3,
+      emailBehavior: 'Required' // просим email — на него отправим доступ к материалам
+    };
+
+    widget.oncomplete = function (result) {
+      console.log('CloudPayments result:', result);
+    };
+
+    widget.start(intentParams).then(function (widgetResult) {
+      if (widgetResult && widgetResult.status === 'success') {
+        var transactionId = widgetResult.data && widgetResult.data.transactionId;
+        // ВРЕМЕННО (11.11.2026): автоматическая выдача ссылки отключена, ссылку выдаёт Валерия вручную.
+        showManualDelivery();
+      }
+    }).catch(function (error) {
+      console.log('CloudPayments error:', error);
     });
   }
-  function btn(href, text, primary) {
-    return '<a href="' + esc(href) + '" target="_blank" rel="noopener" style="display:block;margin-top:12px;' +
-      'padding:18px;border-radius:16px;font-family:\'Unbounded\',sans-serif;font-weight:700;font-size:14px;text-align:center;text-decoration:none;' +
-      (primary ? 'background:' + ACCENT + ';color:#fff;' : 'border:2px solid ' + ACCENT + ';color:' + ACCENT + ';') +
-      '">' + text + '</a>';
-  }
-  function show(html) {
-    card.innerHTML = html;
-    overlay.classList.add('visible');
-  }
-  function source() {
-    var p = new URLSearchParams(location.search);
-    return p.get('utm_source') || p.get('src') || 'site';
-  }
 
-  // ---------- 1. e-mail → платёж ЮKassa ----------
-  function askEmail() {
-    var saved = '';
-    try { saved = localStorage.getItem('kkd_email') || ''; } catch (e) {}
-    show(
-      '<h2>Тест «Кто кому должен» — 990 ₽</h2>' +
-      '<p>Укажите e-mail — на него придёт чек. Ссылку на закрытый канал вы получите сразу после оплаты на этой странице.</p>' +
-      '<form id="kkdPayForm" novalidate>' +
-      '<input id="kkdEmail" type="email" inputmode="email" autocomplete="email" placeholder="you@mail.ru" value="' + esc(saved) + '" ' +
-      'style="width:100%;box-sizing:border-box;margin-top:14px;padding:14px 16px;border-radius:14px;border:2px solid #ddd;font:inherit;font-size:16px;">' +
-      '<p class="pp-error" id="kkdErr" style="display:none;margin-top:8px;"></p>' +
-      '<button type="submit" id="kkdGo" style="width:100%;margin-top:14px;padding:20px;border:0;border-radius:16px;' +
-      'background:' + ACCENT + ';color:#fff;font-family:\'Unbounded\',sans-serif;font-weight:700;font-size:15px;cursor:pointer;">Перейти к оплате 990 ₽</button>' +
-      '<p style="margin-top:12px;font-size:12px;opacity:.7;">Нажимая кнопку, вы соглашаетесь с <a href="oferta.html" target="_blank">офертой</a> ' +
-      'и <a href="privacy.html" target="_blank">политикой конфиденциальности</a>.</p>' +
-      '</form>' +
-      '<p style="margin-top:6px;text-align:center;"><a href="#" id="kkdClose" style="color:inherit;opacity:.6;">Закрыть</a></p>'
-    );
-    document.getElementById('kkdClose').onclick = function (e) { e.preventDefault(); overlay.classList.remove('visible'); };
-    document.getElementById('kkdPayForm').onsubmit = function (e) {
-      e.preventDefault();
-      var email = document.getElementById('kkdEmail').value.trim();
-      var err = document.getElementById('kkdErr');
-      var go = document.getElementById('kkdGo');
-      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
-        err.textContent = 'Проверьте e-mail — на него придёт чек.';
-        err.style.display = 'block';
-        return;
-      }
-      try { localStorage.setItem('kkd_email', email); } catch (e2) {}
-      go.disabled = true;
-      go.textContent = 'Открываем оплату…';
-      fetch(API_BASE + '/pay/create', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email, source: source(), return_url: location.origin + location.pathname })
-      })
-        .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
-        .then(function (res) {
-          if (!res.ok || !res.d.confirmation_url) throw new Error(res.d.error || 'Не получилось создать платёж');
-          location.href = res.d.confirmation_url; // страница оплаты ЮKassa
-        })
-        .catch(function (x) {
-          err.textContent = (x && x.message) || 'Не получилось открыть оплату, попробуйте ещё раз.';
-          err.style.display = 'block';
-          go.disabled = false;
-          go.textContent = 'Перейти к оплате 990 ₽';
-        });
-    };
-  }
+  payButton.addEventListener('click', launchWidget);
 
-  ['payButton', 'priceDropBtn', 'ctaPreviewBtn', 'tierActiveBtn'].forEach(function (id) {
+  ['priceDropBtn', 'ctaPreviewBtn', 'tierActiveBtn'].forEach(function (id) {
     var el = document.getElementById(id);
-    if (el) el.addEventListener('click', function (e) { e.preventDefault(); askEmail(); });
+    if (el) el.addEventListener('click', launchWidget);
   });
 
-  // ---------- 2. возврат с ЮKassa: ?order=… → ждём подтверждение и показываем ссылку ----------
-  var order = new URLSearchParams(location.search).get('order');
-  if (!order) return;
+  // ---------- Экран ожидания ссылки после оплаты ----------
+  // ⚠️ Работает только когда сайт задеплоен как полноценный Netlify-сайт
+  // с подключёнными Functions (не просто Netlify Drop) — см. инструкцию к бэкенду.
+  function showManualDelivery() {
+    var overlay = document.getElementById('post-payment-overlay');
+    var card = document.getElementById('pp-waiting');
+    overlay.classList.add('visible');
+    card.innerHTML =
+      '<h2>Оплата прошла успешно! 🎉</h2>' +
+      '<p>Чтобы получить доступ к тесту, напишите мне в Instagram. Я пришлю персональную ссылку, рассчитанную на двоих.</p>' +
+      '<p style="margin-top:16px;"><a href="https://ig.me/m/valeriya_gaiduk" target="_blank" style="display:block;background:#F2542D;color:#fff;font-weight:800;text-align:center;text-decoration:none;border-radius:14px;padding:16px;">Написать в Instagram</a></p>' +
+      '<p style="margin-top:14px;">В сообщении укажите почту, с которой платили.</p>';
+  }
 
-  show('<h2>Проверяем оплату…</h2><p>Обычно это несколько секунд. Не закрывайте страницу.</p>');
-  var attempts = 0, maxAttempts = 40; // 40 × 3 с = 2 минуты
+  function showPostPaymentOverlay(transactionId) {
+    var overlay = document.getElementById('post-payment-overlay');
+    var card = document.getElementById('pp-waiting');
+    overlay.classList.add('visible');
 
-  function done(d) {
-    var tg = d.telegram_url ? btn(d.telegram_url, 'Получить ссылку в Telegram', !d.link) : '';
-    if (d.link) {
-      show(
-        '<h2>Готово! 🎉</h2>' +
-        '<p>Ваша личная ссылка на закрытый канал с тестом:</p>' +
-        btn(d.link, 'Вступить в канал', true) +
-        '<div class="pp-link-box" style="margin-top:12px;word-break:break-all;"><a href="' + esc(d.link) + '" target="_blank" rel="noopener">' + esc(d.link) + '</a></div>' +
-        '<p style="margin-top:14px;"><b>Перешлите эту же ссылку партнёру</b> — по ней могут вступить двое, каждый со своего телефона. ' +
-        'После второго вступления ссылка перестаёт работать.</p>' +
-        '<p style="margin-top:10px;">Чтобы ссылка не потерялась, сохраните её в Telegram:</p>' + tg
-      );
-    } else {
-      show(
-        '<h2>Оплата прошла успешно!</h2>' +
-        '<p>Ссылка на канал формируется чуть дольше обычного. Нажмите кнопку ниже — бот пришлёт её вам в Telegram, как только она будет готова.</p>' +
-        tg +
-        '<p class="pp-error" style="margin-top:14px;">Если ссылки не будет в течение 10 минут — напишите в Instagram, указав почту, с которой платили.</p>' +
-        btn('https://ig.me/m/valeriya_gaiduk', 'Написать в Instagram', false)
-      );
+    var attempts = 0;
+    var maxAttempts = 20; // 20 попыток по 1.5с — до 30 секунд ожидания
+
+    function poll() {
+      attempts++;
+      fetch('/.netlify/functions/get-link?tx=' + encodeURIComponent(transactionId))
+        .then(function (res) { return res.json(); })
+        .then(function (data) {
+          if (data.ready && data.link) {
+            card.innerHTML =
+              '<h2>Готово! 🎉</h2>' +
+              '<p>Вот ваша персональная ссылка на канал с тестом:</p>' +
+              '<div class="pp-link-box"><a href="' + data.link + '" target="_blank">' + data.link + '</a></div>' +
+              '<p style="margin-top:14px;"><b>Перешлите эту же ссылку партнёру</b> — она рассчитана на двоих, каждый заходит сам, на своём телефоне.</p>' +
+              '<p style="margin-top:10px;">Она же продублирована на вашу почту.</p>';
+          } else if (attempts < maxAttempts) {
+            setTimeout(poll, 1500);
+          } else {
+            card.innerHTML =
+              '<h2>Оплата прошла успешно!</h2>' +
+              '<p>Формирование ссылки заняло больше времени, чем обычно.</p>' +
+              '<p class="pp-error">Проверьте почту через пару минут — ссылка придёт туда. Если её не будет в течение 10 минут, напишите нам, указав, что оплата прошла.</p>';
+          }
+        })
+        .catch(function () {
+          if (attempts < maxAttempts) {
+            setTimeout(poll, 1500);
+          }
+        });
     }
-    try { history.replaceState(null, '', location.pathname); } catch (e) {}
-  }
 
-  function poll() {
-    attempts++;
-    fetch(API_BASE + '/pay/status?order=' + encodeURIComponent(order))
-      .then(function (r) { return r.json(); })
-      .then(function (d) {
-        if (d.status === 'succeeded') return done(d);
-        if (d.status === 'canceled') {
-          show('<h2>Оплата не прошла</h2><p>Деньги не списаны. Можно попробовать ещё раз.</p>' +
-            '<button id="kkdRetry" style="width:100%;margin-top:14px;padding:20px;border:0;border-radius:16px;background:' + ACCENT +
-            ';color:#fff;font-family:\'Unbounded\',sans-serif;font-weight:700;font-size:15px;cursor:pointer;">Оплатить ещё раз</button>');
-          document.getElementById('kkdRetry').onclick = askEmail;
-          return;
-        }
-        if (d.status === 'not_found') {
-          return show('<h2>Не нашли оплату</h2><p>Если деньги списались, напишите в Instagram, указав почту, с которой платили.</p>' +
-            btn('https://ig.me/m/valeriya_gaiduk', 'Написать в Instagram', true));
-        }
-        if (attempts < maxAttempts) return setTimeout(poll, 3000);
-        show('<h2>Ждём подтверждение от банка</h2>' +
-          '<p>Иногда это занимает несколько минут. Нажмите кнопку — бот пришлёт ссылку в Telegram, как только оплата подтвердится.</p>' +
-          btn('https://t.me/gaiduk_test_bot?start=o_' + encodeURIComponent(order), 'Получить ссылку в Telegram', true));
-      })
-      .catch(function () { if (attempts < maxAttempts) setTimeout(poll, 3000); });
+    poll();
   }
-  poll();
-})();
 </script>
 </body>
 </html>
