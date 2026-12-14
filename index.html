@@ -458,7 +458,7 @@
       <h2>👇</h2>
       <button id="payButton" class="buy-btn">ПРОЙТИ ТЕСТ ЗА 990₽</button>
       <div class="amplifier">Через несколько минут вы оба уже внутри. Через 15 минут — впервые увидите цифры друг друга. Через один честный разговор — чтобы раз и навсегда закончить спор о вкладе друг друга.</div>
-      <div class="guarantee-line">14 дней гарантии возврата · Ссылку на тест пришлю в Instagram после оплаты · Цена указана за пару</div>
+      <div class="guarantee-line">14 дней гарантии возврата · Ссылка на тест появится сразу после оплаты и придёт на почту · Цена указана за пару</div>
     </div>
   </section>
 
@@ -482,9 +482,6 @@
 </footer>
 
 <script>
-  // ⚠️ ЗАМЕНИ publicTerminalId на свой реальный Public ID из личного кабинета
-  // CloudPayments (merchant.cloudpayments.ru) после регистрации. Сейчас стоит
-  // тестовый ID — оплата не будет проходить по-настоящему, пока не заменишь.
   var payButton = document.getElementById('payButton');
 
   function launchWidget() {
@@ -495,13 +492,18 @@
     }
 
     var widget = new cp.CloudPayments();
+    // Случайный код этой покупки: по нему сервер отдаст ссылку только тому, кто платил
+    var orderKey = Array.from(crypto.getRandomValues(new Uint8Array(16)), function (b) {
+      return ('0' + b.toString(16)).slice(-2);
+    }).join('');
     var intentParams = {
-      publicTerminalId: 'pk_a54a1fec9a08fdfa6d526b71f58aa', // ← сюда свой Public ID
+      publicTerminalId: 'pk_a54a1fec9a08fdfa6d526b71f58aa',
       description: 'Тест «Кто кому должен» + бонусы',
       paymentSchema: 'Single',
       currency: 'RUB',
       culture: 'ru-RU',
       amount: 990,
+      externalId: orderKey,
       skin: 'classic',
       autoClose: 3,
       emailBehavior: 'Required' // просим email — на него отправим доступ к материалам
@@ -514,8 +516,7 @@
     widget.start(intentParams).then(function (widgetResult) {
       if (widgetResult && widgetResult.status === 'success') {
         var transactionId = widgetResult.data && widgetResult.data.transactionId;
-        // ВРЕМЕННО (11.11.2026): автоматическая выдача ссылки отключена, ссылку выдаёт Валерия вручную.
-        showManualDelivery();
+        showPostPaymentOverlay(transactionId, orderKey);
       }
     }).catch(function (error) {
       console.log('CloudPayments error:', error);
@@ -532,18 +533,7 @@
   // ---------- Экран ожидания ссылки после оплаты ----------
   // ⚠️ Работает только когда сайт задеплоен как полноценный Netlify-сайт
   // с подключёнными Functions (не просто Netlify Drop) — см. инструкцию к бэкенду.
-  function showManualDelivery() {
-    var overlay = document.getElementById('post-payment-overlay');
-    var card = document.getElementById('pp-waiting');
-    overlay.classList.add('visible');
-    card.innerHTML =
-      '<h2>Оплата прошла успешно! 🎉</h2>' +
-      '<p>Чтобы получить доступ к тесту, напишите мне в Instagram. Я пришлю персональную ссылку, рассчитанную на двоих.</p>' +
-      '<p style="margin-top:16px;"><a href="https://ig.me/m/valeriya_gaiduk" target="_blank" style="display:block;background:#F2542D;color:#fff;font-weight:800;text-align:center;text-decoration:none;border-radius:14px;padding:16px;">Написать в Instagram</a></p>' +
-      '<p style="margin-top:14px;">В сообщении укажите почту, с которой платили.</p>';
-  }
-
-  function showPostPaymentOverlay(transactionId) {
+  function showPostPaymentOverlay(transactionId, orderKey) {
     var overlay = document.getElementById('post-payment-overlay');
     var card = document.getElementById('pp-waiting');
     overlay.classList.add('visible');
@@ -553,7 +543,7 @@
 
     function poll() {
       attempts++;
-      fetch('/.netlify/functions/get-link?tx=' + encodeURIComponent(transactionId))
+      fetch('https://kto-komu-dolzhen.netlify.app/.netlify/functions/get-link?tx=' + encodeURIComponent(transactionId) + '&k=' + orderKey)
         .then(function (res) { return res.json(); })
         .then(function (data) {
           if (data.ready && data.link) {
@@ -569,12 +559,16 @@
             card.innerHTML =
               '<h2>Оплата прошла успешно!</h2>' +
               '<p>Формирование ссылки заняло больше времени, чем обычно.</p>' +
-              '<p class="pp-error">Проверьте почту через пару минут — ссылка придёт туда. Если её не будет в течение 10 минут, напишите нам, указав, что оплата прошла.</p>';
+              '<p class="pp-error">Проверьте почту через пару минут — ссылка придёт туда. Если её не будет в течение 10 минут, напишите мне в <a href="https://ig.me/m/valeriya_gaiduk" target="_blank">Instagram</a> и укажите почту, с которой платили.</p>';
           }
         })
         .catch(function () {
           if (attempts < maxAttempts) {
             setTimeout(poll, 1500);
+          } else {
+            card.innerHTML =
+              '<h2>Оплата прошла успешно!</h2>' +
+              '<p class="pp-error">Проверьте почту: ссылка придёт туда. Если письма не будет в течение 10 минут, напишите мне в <a href="https://ig.me/m/valeriya_gaiduk" target="_blank">Instagram</a> и укажите почту, с которой платили.</p>';
           }
         });
     }
